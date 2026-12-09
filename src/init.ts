@@ -37,9 +37,9 @@ export async function initDb(): Promise<void> {
     const hasLocalDbFile = fs.existsSync(DB_PATH)
     const hasMdCacheFile = fs.existsSync(CACHE_FILE)
 
-    if (!hasR2Config) {
+    if (!hasR2Config || process.env.ENV === "local") {
         if (hasLocalDbFile) {
-            console.log("✓ Using local DB file since no R2 credentials are configured!")
+            console.log("✓ Using local DB file!")
             return;
         } else {
             throw new Error("No local DB file found and R2 credentials not configured")
@@ -70,7 +70,7 @@ export async function initDb(): Promise<void> {
             const cacheInfo: CacheInfo = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
             if (cacheInfo.lastModified === remoteLastModified && cacheInfo.etag === remoteETag) {
                 shouldDownload = false;
-                console.log("Existing, up-to-date DB found locally. Skipping download...");
+                console.log("Existing, up-to-date DB found. Skipping download...");
             }
         }
 
