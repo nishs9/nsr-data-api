@@ -1,4 +1,9 @@
-import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { 
+    S3Client, 
+    GetObjectCommand, 
+    HeadObjectCommand, 
+    ListObjectsV2Command 
+} from '@aws-sdk/client-s3';
 import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
@@ -12,6 +17,10 @@ const DB_DIR = "db/";
 const DB_PATH = path.join(process.cwd(), 'db', 'nfl_stats.db');
 const TMP_DB_PATH = `${DB_PATH}.tmp`;
 const CACHE_FILE = path.join(process.cwd(), 'db', '.db_cache_info');
+
+const SIM_RESULTS_DB_PREFIX = 'nfl_comp_sim_results_';
+const SIM_RESULTS_DB_PATH = path.join(process.cwd(), 'db', 'nfl_sim_results.db');
+const TMP_SIM_RESULTS_DB_PATH = `${SIM_RESULTS_DB_PATH}.tmp`;
 
 export function getDbConn(): Promise<Database> {
     let connectionPromise = open({
@@ -37,15 +46,6 @@ export async function initDb(): Promise<void> {
     const hasLocalDbFile = fs.existsSync(DB_PATH)
     const hasMdCacheFile = fs.existsSync(CACHE_FILE)
 
-    if (!hasR2Config || process.env.ENV === "local") {
-        if (hasLocalDbFile) {
-            console.log("✓ Using local DB file!")
-            return;
-        } else {
-            throw new Error("No local DB file found and R2 credentials not configured")
-        }
-    }
-
     const client = new S3Client({
         region: 'auto',
         endpoint: process.env.R2_ENDPOINT,
@@ -55,6 +55,22 @@ export async function initDb(): Promise<void> {
         },
     });
 
+    if (!hasR2Config || process.env.ENV === "local") {
+        if (hasLocalDbFile) {
+            console.log("✓ Using local DB file!")
+            // TODO: clean this logic up so we don't always download sim results db
+            getSimEngineDb(client);
+            return;
+        } else {
+            throw new Error("No local DB file found and R2 credentials not configured")
+        }
+    }
+    
+    getMainStatsDb(client, hasLocalDbFile, hasMdCacheFile);
+    getSimEngineDb(client);
+}
+
+async function getMainStatsDb(client: S3Client, hasLocalDbFile: boolean, hasMdCacheFile: boolean): Promise<void> {
     try {
         const headCommand = new HeadObjectCommand({
             Bucket: process.env.R2_BUCKET_NAME,
@@ -127,5 +143,56 @@ export async function initDb(): Promise<void> {
             return;
         }
         throw new Error("Failed to download DB file from R2 and no local fallback available");
+    }
+}
+
+async function getSimEngineDb(client: S3Client) {
+    let continuationToken: string | undefined;
+    let latest: { key: string; lastModified: Date } | undefined;
+
+    do {
+        const page = await client.send(new ListObjectsV2Command({
+            Bucket: process.env.R2_BUCKET_NAME,
+            Prefix: SIM_RESULTS_DB_PREFIX,
+            ContinuationToken: continuationToken,
+        }));
+
+        for (const obj of page.Contents ?? []) {
+            if (!obj.Key || !obj.LastModified) continue;
+            if (!latest || obj.LastModified > latest.lastModified) {
+                latest = { key: obj.Key, lastModified: obj.LastModified };
+            }
+        }
+
+        continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    if (!latest) {
+        console.error(`Unable to find any valid sim engine DB files!`);
+    } else {
+        const db_key = latest.key;
+        const getCommand = new GetObjectCommand({
+            Bucket: process.env.R2_BUCKET_NAME,
+            Key: db_key,
+        });
+        const getResponse = await client.send(getCommand);
+        const responseBody = getResponse.Body;
+        if (responseBody) {
+            const dbStream = responseBody instanceof Readable 
+                ? responseBody 
+                : Readable.fromWeb(responseBody as ReadableStream);
+
+            await pipeline(dbStream, fs.createWriteStream(TMP_SIM_RESULTS_DB_PATH));
+
+            if (getResponse.ContentLength != null &&
+                fs.statSync(TMP_SIM_RESULTS_DB_PATH).size !== getResponse.ContentLength) {
+                    fs.rmSync(TMP_SIM_RESULTS_DB_PATH);
+                    throw new Error("Downloaded sim results DB from R2 did not match ContentLength!");
+            }
+
+            fs.renameSync(TMP_SIM_RESULTS_DB_PATH, SIM_RESULTS_DB_PATH);
+
+            console.log("Sim results DB file downloaded and saved successfully");
+        }
     }
 }
