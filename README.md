@@ -28,8 +28,8 @@ docker run --rm --name nsr-data-api -p <-PORT->:<-PORT-> --env-file <local env f
 - [x] Deploy the API to Railway
 - [x] Test local nfl-stats-radar instance connected to hosted Data API instance
 - [x] Test prod/PR instance of nfl-stats-radar with hosted Data API instance
+- [x] Setup the nfl-simulation-engine side of the backend
 - [ ] *{in progress}* Add request caching for popular players, teams, etc.
-- [ ] Setup the nfl-simulation-engine side of the backend
 
 ## License
 

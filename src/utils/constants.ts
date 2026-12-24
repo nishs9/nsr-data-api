@@ -57,5 +57,7 @@ const AVAILABLE_STATS = [
     'carries', 'rushing_tds', 'yac_pct', 'yards_per_carry', 'yards_per_target', 'passing_interceptions'
   ];
 
+  const DEFAULT_SIM_CONFIG_ID = 1;
+
   export { AVAILABLE_STATS, VALID_POSITIONS, STAT_QUALIFIERS, 
-    MID_SEASON_STAT_QUALIFIERS, GAME_LOG_QUERY_COLUMNS };
+    MID_SEASON_STAT_QUALIFIERS, GAME_LOG_QUERY_COLUMNS, DEFAULT_SIM_CONFIG_ID };

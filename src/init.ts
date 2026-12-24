@@ -31,6 +31,15 @@ export function getDbConn(): Promise<Database> {
     return connectionPromise;
 }
 
+export function getSimDbConn(): Promise<Database> {
+    return open({
+        filename: `${pathToFileURL(SIM_RESULTS_DB_PATH).href}?immutable=1`,
+        driver: sqlite3.Database,
+        mode: sqlite3.OPEN_READONLY | sqlite3.OPEN_URI,
+    });
+}
+
+
 interface CacheInfo {
     lastModified: string;
     etag: string;
