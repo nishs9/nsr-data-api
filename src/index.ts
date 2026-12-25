@@ -1,9 +1,17 @@
 import express, { type Express } from 'express';
-import {initDb, getDbConn } from './init.ts';
+import {initDb, getDbConn, getSimDbConn } from './init.ts';
 import type { ScatterPlotDataPoint, ScatterQueryResult } from './types/scatter-plot.ts';
 import type { AggregatedRow } from "./types/player.ts";
-import { calculatePercentiles, getStatsForPosition, getStatsForPositionPercentile, processAggregatedData } from './utils/helpers.ts';
-import { AVAILABLE_STATS, VALID_POSITIONS, STAT_QUALIFIERS, MID_SEASON_STAT_QUALIFIERS, GAME_LOG_QUERY_COLUMNS } from './utils/constants.ts';
+import type { RawSimResultRow, TeamInfoRow } from './types/sim-picks.ts';
+import { calculatePercentiles, getStatsForPosition, 
+    getStatsForPositionPercentile, processAggregatedData,
+    parseOptionalInt, toSimPickGame 
+} from './utils/helpers.ts';
+import { 
+    AVAILABLE_STATS, VALID_POSITIONS, 
+    STAT_QUALIFIERS, MID_SEASON_STAT_QUALIFIERS, 
+    GAME_LOG_QUERY_COLUMNS, DEFAULT_SIM_CONFIG_ID 
+} from './utils/constants.ts';
 import { timingSafeEqual } from 'node:crypto';
 
 const port = process.env.PORT || 3000;
@@ -56,39 +64,39 @@ app.get('/api/search/:query', async (req, res) => {
         // DB query to find players across all seasons, prioritizing most recent appearances
         const searchQuery = `
         WITH RankedPlayers AS (
-            SELECT player_id, player_display_name, recent_team, season,
+            SELECT player_id, player_display_name, position, recent_team, season,
                 ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY season DESC) as rn
-            FROM ( SELECT player_id, player_display_name, recent_team, 2026 as season FROM player_stats_season_2026
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2025 FROM player_stats_season_2025
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2024 FROM player_stats_season_2024
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2023 FROM player_stats_season_2023
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2022 FROM player_stats_season_2022
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2021 FROM player_stats_season_2021
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2020 FROM player_stats_season_2020
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2019 FROM player_stats_season_2019
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2018 FROM player_stats_season_2018
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2017 FROM player_stats_season_2017
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2016 FROM player_stats_season_2016
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2015 FROM player_stats_season_2015
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2014 FROM player_stats_season_2014
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2013 FROM player_stats_season_2013
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2012 FROM player_stats_season_2012
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2011 FROM player_stats_season_2011
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2010 FROM player_stats_season_2010
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2009 FROM player_stats_season_2009
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2008 FROM player_stats_season_2008
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2007 FROM player_stats_season_2007
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2006 FROM player_stats_season_2006
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2005 FROM player_stats_season_2005
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2004 FROM player_stats_season_2004
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2003 FROM player_stats_season_2003
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2002 FROM player_stats_season_2002
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2001 FROM player_stats_season_2001
-            UNION ALL SELECT player_id, player_display_name, recent_team, 2000 FROM player_stats_season_2000
-            UNION ALL SELECT player_id, player_display_name, recent_team, 1999 FROM player_stats_season_1999
+            FROM ( SELECT player_id, player_display_name, position, recent_team, 2026 as season FROM player_stats_season_2026
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2025 FROM player_stats_season_2025
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2024 FROM player_stats_season_2024
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2023 FROM player_stats_season_2023
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2022 FROM player_stats_season_2022
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2021 FROM player_stats_season_2021
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2020 FROM player_stats_season_2020
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2019 FROM player_stats_season_2019
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2018 FROM player_stats_season_2018
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2017 FROM player_stats_season_2017
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2016 FROM player_stats_season_2016
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2015 FROM player_stats_season_2015
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2014 FROM player_stats_season_2014
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2013 FROM player_stats_season_2013
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2012 FROM player_stats_season_2012
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2011 FROM player_stats_season_2011
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2010 FROM player_stats_season_2010
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2009 FROM player_stats_season_2009
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2008 FROM player_stats_season_2008
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2007 FROM player_stats_season_2007
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2006 FROM player_stats_season_2006
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2005 FROM player_stats_season_2005
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2004 FROM player_stats_season_2004
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2003 FROM player_stats_season_2003
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2002 FROM player_stats_season_2002
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2001 FROM player_stats_season_2001
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 2000 FROM player_stats_season_2000
+            UNION ALL SELECT player_id, player_display_name, position, recent_team, 1999 FROM player_stats_season_1999
             )
         )
-        SELECT player_id, player_display_name, recent_team
+        SELECT player_id, player_display_name, position, recent_team
         FROM RankedPlayers
         WHERE rn = 1 AND player_display_name LIKE ?
         ORDER BY player_display_name
@@ -249,7 +257,221 @@ app.get('/api/power-rankings/historical', async (req, res) => {
             await db_conn.close();
         }
     }
-});  
+});
+
+app.get('/api/sim-results/seasons', async (_, res) => {
+    let sim_conn;
+    try {
+        sim_conn = await getSimDbConn();
+        const rows = await sim_conn.all<{season: number}[]>(
+            `SELECT DISTINCT season FROM simulation_results ORDER BY season DESC`
+        );
+        return res.status(200).json({ seasons: rows.map((row) => row.season) });
+    } catch (error) {
+        const errMsg = "Error fetching available seasons for sim picks";
+        console.error(errMsg, error);
+        return res.status(500).json({ error: errMsg });
+    } finally {
+        if (sim_conn) {
+            await sim_conn.close();
+        }
+    }
+});
+
+app.get('/api/sim-results/weeks', async (req, res) => {
+    let sim_conn;
+    try {
+        sim_conn = await getSimDbConn();
+        const seasonParam = parseOptionalInt(req.query.season);
+        if (seasonParam !== undefined && (isNaN(seasonParam) || seasonParam < 1)) {
+            const errMsg = "Invalid value passed in for season: " + req.query.season;
+            console.error(errMsg);
+            return res.status(400).json({ error: errMsg });
+        }
+
+        const latestSeasonRow = await sim_conn.get<{season: number}>(
+            `SELECT MAX(season) AS season FROM simulation_results`
+        );
+        if (!latestSeasonRow?.season) {
+            const errMsg = "No sim pick seasons are available";
+            console.error(errMsg);
+            return res.status(404).json({ error: errMsg });
+        }
+
+        const season = seasonParam ?? latestSeasonRow.season;
+        const seasonExists = await sim_conn.get(
+            `SELECT 1 FROM simulation_results WHERE season = ? LIMIT 1`,
+            [season]
+        );
+        if (!seasonExists) {
+            const errMsg = `Sim picks are not available for the ${season} season`;
+            console.error(errMsg);
+            return res.status(404).json({ error: errMsg });
+        }
+
+        const rows = await sim_conn.all<{week: number}[]>(
+            `SELECT DISTINCT week FROM simulation_results WHERE season = ? ORDER BY week DESC`,
+            [season]
+        );
+        return res.status(200).json({ season, weeks: rows.map((row) => row.week) });
+    } catch (error) {
+        const errMsg = "Error fetching available weeks for sim picks";
+        console.error(errMsg, error);
+        return res.status(500).json({ error: errMsg });
+    } finally {
+        if (sim_conn) {
+            await sim_conn.close();
+        }
+    }
+});
+
+app.get('/api/sim-results/configs', async (_, res) => {
+    let sim_conn;
+    try {
+        sim_conn = await getSimDbConn();
+        const rows = await sim_conn.all<{id: number, game_model_code: string}[]>(
+            `SELECT id, game_model_code FROM experiment_configs ORDER BY id`
+        );
+        return res.status(200).json({
+            configs: rows.map((row) => ({
+                config_id: row.id,
+                game_model_code: row.game_model_code,
+            })),
+        });
+    } catch (error) {
+        const errMsg = "Error fetching available configs for sim picks";
+        console.error(errMsg, error);
+        return res.status(500).json({ error: errMsg });
+    } finally {
+        if (sim_conn) {
+            await sim_conn.close();
+        }
+    }
+});
+
+app.get('/api/sim-results', async (req, res) => {
+    let sim_conn;
+    let db_conn;
+    try {
+        sim_conn = await getSimDbConn();
+
+        const seasonParam = parseOptionalInt(req.query.season);
+        const weekParam = parseOptionalInt(req.query.week);
+        const configParam = parseOptionalInt(req.query.config_id);
+
+        if (seasonParam !== undefined && (isNaN(seasonParam) || seasonParam < 1)) {
+            const errMsg = "Invalid value passed in for season: " + req.query.season;
+            console.error(errMsg);
+            return res.status(400).json({ error: errMsg });
+        }
+        if (weekParam !== undefined && (isNaN(weekParam) || weekParam < 1)) {
+            const errMsg = "Invalid value passed in for week: " + req.query.week;
+            console.error(errMsg);
+            return res.status(400).json({ error: errMsg });
+        }
+        if (configParam !== undefined && (isNaN(configParam) || configParam < 1)) {
+            const errMsg = "Invalid value passed in for config_id: " + req.query.config_id;
+            console.error(errMsg);
+            return res.status(400).json({ error: errMsg });
+        }
+
+        const config_id = configParam ?? DEFAULT_SIM_CONFIG_ID;
+        const configRow = await sim_conn.get<{id: number, game_model_code: string}>(
+            `SELECT id, game_model_code FROM experiment_configs WHERE id = ?`,
+            [config_id]
+        );
+        if (!configRow) {
+            const errMsg = "Invalid value passed in for config_id: " + config_id;
+            console.error(errMsg);
+            return res.status(400).json({ error: errMsg });
+        }
+
+        const latestSeasonRow = await sim_conn.get<{season: number}>(
+            `SELECT MAX(season) AS season FROM simulation_results WHERE config_id = ?`,
+            [config_id]
+        );
+        if (!latestSeasonRow?.season) {
+            const errMsg = "No sim picks are available";
+            console.error(errMsg);
+            return res.status(404).json({ error: errMsg });
+        }
+
+        const season = seasonParam ?? latestSeasonRow.season;
+        const latestWeekRow = await sim_conn.get<{week: number}>(
+            `SELECT MAX(week) AS week FROM simulation_results WHERE config_id = ? AND season = ?`,
+            [config_id, season]
+        );
+        if (!latestWeekRow?.week) {
+            const errMsg = `Sim picks are not available for the ${season} season`;
+            console.error(errMsg);
+            return res.status(404).json({ error: errMsg });
+        }
+
+        const week = weekParam ?? latestWeekRow.week;
+        const games = await sim_conn.all<RawSimResultRow[]>(
+            `
+            SELECT
+                sr.game_id,
+                g.game_id AS nflverse_game_id,
+                sr.season,
+                sr.week,
+                g.game_type,
+                g.gameday,
+                g.weekday,
+                g.gametime,
+                sr.away_team,
+                sr.home_team,
+                sr.expected_spread,
+                sr.home_win_prob,
+                sr.away_win_prob,
+                sr.tie_prob,
+                g.away_score,
+                g.home_score,
+                g.result,
+                g.spread_line,
+                g.location,
+                ec.game_model_code
+            FROM simulation_results sr
+            LEFT JOIN games g ON sr.game_id = g.mc_game_id
+            LEFT JOIN experiment_configs ec ON sr.config_id = ec.id
+            WHERE sr.config_id = ? AND sr.season = ? AND sr.week = ?
+            ORDER BY g.gameday, g.gametime, sr.game_id
+            `,
+            [config_id, season, week]
+        );
+
+        if (!games.length) {
+            const errMsg = `Sim picks are not available for ${season} week ${week}`;
+            console.error(errMsg);
+            return res.status(404).json({ error: errMsg });
+        }
+
+        db_conn = await getDbConn();
+        const teamRows = await db_conn.all<TeamInfoRow[]>(
+            `SELECT team_abbr, team_name, team_logo_squared FROM teams`
+        );
+        const teams = new Map(teamRows.map((team) => [team.team_abbr, team]));
+
+        return res.status(200).json({
+            season,
+            week,
+            config_id,
+            game_model_code: configRow.game_model_code,
+            games: games.map((game) => toSimPickGame(game, teams)),
+        });
+    } catch (error) {
+        const errMsg = "Error encountered while fetching sim picks";
+        console.error(errMsg, error);
+        return res.status(500).json({ error: errMsg });
+    } finally {
+        if (sim_conn) {
+            await sim_conn.close();
+        }
+        if (db_conn) {
+            await db_conn.close();
+        }
+    }
+});
 
 app.get('/api/scatter-plot', async (req, res) => {
     let db_conn;

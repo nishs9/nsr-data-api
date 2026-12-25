@@ -1,5 +1,6 @@
 import type { PlayerStats, StatDefinition, AggregatedRow, PassMapData } from '../types/player.ts';
 import { Database } from 'sqlite';
+import type { SimResultGame, RawSimResultRow, TeamInfoRow } from '../types/sim-picks.ts';
 
 // Helper function to define which stats to show for each position
 export function getStatsForPositionPercentile(position: string): string[] {
@@ -160,4 +161,72 @@ export function processAggregatedData(rows: AggregatedRow[]): PassMapData {
         }
     }
     return passMapData;
+}
+
+export function parseOptionalInt(value: unknown): number | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (typeof value !== "string" || value.trim() === "") {
+        return NaN;
+    }
+    return Number(value);
+}
+
+export function predictedWinner(game: RawSimResultRow): string | null {
+    if (game.home_win_prob > game.away_win_prob) {
+        return game.home_team;
+    }
+    if (game.away_win_prob > game.home_win_prob) {
+        return game.away_team;
+    }
+    return null;
+}
+
+export function actualWinner(game: RawSimResultRow): string | null {
+    if (game.home_score == null || game.away_score == null) {
+        return null;
+    }
+    if (game.home_score > game.away_score) {
+        return game.home_team;
+    }
+    if (game.away_score > game.home_score) {
+        return game.away_team;
+    }
+    return null;
+}
+
+export function toSimPickGame(game: RawSimResultRow, teams: Map<string, TeamInfoRow>): SimResultGame {
+    const winner = predictedWinner(game);
+    const playedWinner = actualWinner(game);
+    const homeTeam = teams.get(game.home_team);
+    const awayTeam = teams.get(game.away_team);
+
+    return {
+        game_id: game.game_id,
+        nflverse_game_id: game.nflverse_game_id,
+        season: game.season,
+        week: game.week,
+        game_type: game.game_type,
+        gameday: game.gameday,
+        weekday: game.weekday,
+        gametime: game.gametime,
+        away_team: game.away_team,
+        home_team: game.home_team,
+        away_team_name: awayTeam?.team_name ?? null,
+        home_team_name: homeTeam?.team_name ?? null,
+        away_team_logo: awayTeam?.team_logo_squared ?? null,
+        home_team_logo: homeTeam?.team_logo_squared ?? null,
+        expected_spread: game.expected_spread,
+        predicted_winner: winner,
+        predicted_margin: Math.abs(game.expected_spread),
+        home_win_prob: game.home_win_prob,
+        away_win_prob: game.away_win_prob,
+        tie_prob: game.tie_prob,
+        away_score: game.away_score,
+        home_score: game.home_score,
+        spread_line: game.spread_line,
+        location: game.location,
+        pick_correct: winner == null || playedWinner == null ? null : winner === playedWinner,
+    };
 }
